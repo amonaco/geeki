@@ -31,7 +31,8 @@ For development, run both servers in the background and open http://localhost:51
 | Space admin | yes | yes | yes |
 
 - A space can also give every signed-in user view or edit access. The higher of that and a personal grant wins.
-- Site administrators create spaces, manage users, and administer every shared space.
+- In an **organization**, that access is for its members only, and organization admins administer all of its spaces.
+- Site administrators create organizations and spaces, manage users, and administer every shared space.
 - Each user gets a personal space (`~username`). It is private, even from site administrators, until its owner shares it.
 - A space you cannot see answers 404, the same as one that does not exist.
 
@@ -65,13 +66,16 @@ JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error
 | `GET /api/users?q=`, `GET /api/users/{username}` | Find people, public profile | signed in |
 | `GET, POST /api/admin/users`, `GET, PATCH /api/admin/users/{id}` | Manage users, edit any account detail, set a password | site admin |
 | `POST /api/admin/users/import` | Create users from a CSV file: all of them, or none if a row has a problem | site admin |
+| `GET, POST /api/organizations`, `GET, PATCH, DELETE /api/organizations/{org}` | Organizations | signed in; create and delete: site admin; edit: organization admin |
+| `GET /api/organizations/{org}/members`, `PUT, DELETE .../{userID}` | Members of an organization | organization admin |
+| `/api/organizations/{org}/spaces...` | The same as `/api/spaces...` below, for the spaces of an organization | create: organization admin |
 | `GET /api/spaces` | Spaces you can see | signed in |
 | `POST /api/spaces` | Create a space | site admin |
 | `GET /api/spaces/{key}` | Space details | viewer |
-| `PATCH /api/spaces/{key}` | Edit details and default access | space admin |
+| `PATCH /api/spaces/{key}` | Edit details and default access; send `organization` to move it (site admin) | space admin |
 | `DELETE /api/spaces/{key}` | Delete a shared space and all its pages, permanently | space admin |
 | `GET /api/spaces/{key}/permissions`, `PUT, DELETE .../{userID}` | Permissions | space admin |
-| `GET /api/tree/{path}` | Read a node: `/` lists the spaces, a space or page lists what is inside it. `?recursive` lists everything below | viewer |
+| `GET /api/tree/{path}` | Read a node: `/` lists organizations and spaces, an organization lists its spaces, a space or page lists what is inside it. `?recursive` lists everything below | viewer |
 | `GET /api/tree/{path}?history`, `?version=N` | A page's versions, or one of them | viewer |
 | `POST /api/tree/{path}` | Create a page inside this space or page | editor |
 | `PUT /api/tree/{path}` | Edit a page; send `parent` (a path) to move it | editor |
@@ -92,16 +96,22 @@ The counts are kept in memory, so restarting the API clears them. Behind a proxy
 Geeki is one tree, like a filesystem. The browser and the API use the same paths:
 
 ```
-/                          the root, lists the spaces
+/                          the root, lists organizations and spaces
 /ops                       a space
 /ops/guides                a page
 /ops/guides/deploying      a subpage
+
+/acme                      an organization
+/acme/ops                  a space in it
+/acme/ops/guides           a page in that space
 ```
+
+Organizations are optional. Without any, the root is the organization and the app does not mention them.
 
 - Paths are lower case. A page's name comes from its title, and is unique within its parent, not across the space.
 - Actions are never part of a path, so no page name can clash with one: `/ops/guides?action=edit`, `new`, `history` or `settings`, and `?version=3&from=1`.
-- After a rename or move, the old path still leads to the page unless a new page has taken the name. Page numbers never change, and `/spaces/OPS/pages/12` addresses still work.
-- Databases from before paths are upgraded when the API starts.
+- After a page is renamed or moved, or a space changes organization, the old path still leads there unless something new has taken the name. Page numbers never change, and `/spaces/OPS/pages/12` addresses still work.
+- Databases from before paths or organizations are upgraded when the API starts.
 
 ## Layout
 
@@ -116,6 +126,7 @@ frontend/src             Vue app (views, components, API client)
 
 - **English only (for the time being).** Geeki is for developers and professional teams, and programming languages, tools and their documentation already use English. It also keeps one source of truth: in a multi-language wiki, each language becomes a separate page, and they end up saying different things.
 - **Everything is a path.** Spaces and pages form one tree, like a Unix filesystem, and the browser and the API share the same addresses.
+- **Organizations are optional.** A single team never has to think about them: the root is its organization.
 - **Permissions belong to a space.** There is one place to look to know who can read something.
 
 ## Still open

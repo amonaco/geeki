@@ -3,7 +3,7 @@ import { computed, inject, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { flash } from '../flash'
-import { useAction } from '../util'
+import { parentPath, spaceApi, useAction } from '../util'
 
 const props = defineProps({ space: { type: Object, required: true } })
 const router = useRouter()
@@ -24,9 +24,9 @@ const { busy: opening, error: openError, run: open } = useAction(async () => {
 
 const { busy, error, run: remove } = useAction(async () => {
   if (!matches.value) return
-  const { key, name } = props.space
-  await api.delete(`/spaces/${key}`)
-  await router.push('/')
+  const { name, path } = props.space
+  await api.delete(spaceApi(props.space))
+  await router.push(parentPath(path) || '/')
   flash(`Space "${name}" deleted`)
 })
 </script>

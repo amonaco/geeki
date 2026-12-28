@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,14 +10,23 @@ import (
 	"geeki/internal/store"
 )
 
-// Every node has a type, path, name, title and children; spaces and pages add
+// Every node has a type, path, name, title and children; the others add
 // their own details.
 type rootNode struct {
-	Type     string      `json:"type"` // root
-	Path     string      `json:"path"`
-	Name     string      `json:"name"`
-	Title    string      `json:"title"`
-	Children []spaceNode `json:"children"`
+	Type     string `json:"type"` // root
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Children []any  `json:"children"` // organizations, then spaces
+}
+
+type orgNode struct {
+	Type         string              `json:"type"` // organization
+	Path         string              `json:"path"`
+	Name         string              `json:"name"`
+	Title        string              `json:"title"`
+	Organization *store.Organization `json:"organization"`
+	Children     []spaceNode         `json:"children,omitzero"` // left out in the root's listing
 }
 
 type spaceNode struct {
@@ -39,32 +49,50 @@ type childNode struct {
 	store.PageNode
 }
 
-// node finds what the URL path names and checks the user's role there. The root
-// gives neither a space nor a page, a space gives no page.
-func (s *server) node(r *http.Request, u *store.User, path string, min store.Role) (*store.Space, *store.Page, error) {
+// place is what a path names: a page in a space, a space, an organization, or
+// the root, which has none of them.
+type place struct {
+	org   *store.Organization // only when the path ends there
+	space *store.Space
+	page  *store.Page
+}
+
+// node finds what a path names and checks the user's role there.
+func (s *server) node(r *http.Request, u *store.User, path string, min store.Role) (at place, err error) {
 	path = strings.Trim(path, "/")
 	if path == "" {
-		return nil, nil, nil
+		return at, nil
 	}
-	names := strings.Split(path, "/")
-	sp, err := s.store.SpaceByKey(r.Context(), names[0], u)
+	names, orgID := strings.Split(path, "/"), int64(0)
+	o, err := s.store.OrganizationByKey(r.Context(), names[0], u)
+	if err == nil {
+		if len(names) == 1 {
+			at.org, err = s.organization(r, u, names[0])
+			return at, err
+		}
+		names, orgID = names[1:], o.ID
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return at, err
+	}
+	sp, err := s.store.SpaceByKey(r.Context(), orgID, names[0], u)
 	if err != nil {
-		return nil, nil, err
+		return at, err
 	}
+	at.space = sp
 	if err := authorize(sp, min); err != nil || len(names) == 1 {
-		return sp, nil, err
+		return at, err
 	}
-	p, err := s.store.PageByPath(r.Context(), sp.ID, names[1:])
-	return sp, p, err
+	at.page, err = s.store.PageByPath(r.Context(), sp.ID, names[1:])
+	return at, err
 }
 
 // pageAt is node for requests that only make sense on a page.
 func (s *server) pageAt(r *http.Request, u *store.User, min store.Role) (*store.Space, *store.Page, error) {
-	sp, p, err := s.node(r, u, r.PathValue("path"), min)
-	if err == nil && p == nil {
+	at, err := s.node(r, u, r.PathValue("path"), min)
+	if err == nil && at.page == nil {
 		err = badRequest("that path is not a page; spaces are managed under /api/spaces")
 	}
-	return sp, p, err
+	return at.space, at.page, err
 }
 
 // children lists what is directly inside a path, or everything below it.
@@ -83,7 +111,47 @@ func (s *server) children(r *http.Request, sp *store.Space, path string, recursi
 }
 
 func newSpaceNode(sp *store.Space) spaceNode {
-	return spaceNode{Type: "space", Path: store.SpacePath(sp.Key), Name: strings.ToLower(sp.Key), Title: sp.Name, Space: sp}
+	return spaceNode{Type: "space", Path: sp.Path, Name: strings.ToLower(sp.Key), Title: sp.Name, Space: sp}
+}
+
+func newOrgNode(o *store.Organization) orgNode {
+	return orgNode{Type: "organization", Path: o.Path, Name: strings.ToLower(o.Key), Title: o.Name, Organization: o}
+}
+
+// getRoot lists organizations and the spaces that are in none. With ?recursive,
+// the spaces of the organizations too. Pages are only listed from a space.
+func (s *server) getRoot(w http.ResponseWriter, r *http.Request, u *store.User) error {
+	spaces, err := s.store.ListSpaces(r.Context(), u)
+	if err != nil {
+		return err
+	}
+	orgs, err := s.store.ListOrganizations(r.Context(), u, spaces)
+	if err != nil {
+		return err
+	}
+	root := rootNode{Type: "root", Path: "/", Title: "Geeki", Children: []any{}}
+	for _, o := range orgs {
+		root.Children = append(root.Children, newOrgNode(o))
+	}
+	for _, sp := range spaces {
+		if sp.Organization == nil || r.URL.Query().Has("recursive") {
+			root.Children = append(root.Children, newSpaceNode(sp))
+		}
+	}
+	return writeJSON(w, http.StatusOK, root)
+}
+
+func (s *server) getOrgNode(w http.ResponseWriter, r *http.Request, u *store.User, o *store.Organization) error {
+	spaces, err := s.store.ListSpaces(r.Context(), u)
+	if err != nil {
+		return err
+	}
+	n := newOrgNode(o)
+	n.Children = []spaceNode{}
+	for _, sp := range spacesIn(spaces, o) {
+		n.Children = append(n.Children, newSpaceNode(sp))
+	}
+	return writeJSON(w, http.StatusOK, n)
 }
 
 func (s *server) getNode(w http.ResponseWriter, r *http.Request, u *store.User) error {
@@ -91,29 +159,22 @@ func (s *server) getNode(w http.ResponseWriter, r *http.Request, u *store.User) 
 	if q.Has("history") || q.Has("version") {
 		return s.getHistory(w, r, u)
 	}
-	sp, p, err := s.node(r, u, r.PathValue("path"), store.RoleViewer)
-	if err != nil {
+	at, err := s.node(r, u, r.PathValue("path"), store.RoleViewer)
+	switch {
+	case err != nil:
+		return err
+	case at.org != nil:
+		return s.getOrgNode(w, r, u, at.org)
+	case at.space == nil:
+		return s.getRoot(w, r, u)
+	case at.page != nil:
+		return s.writePage(w, r, at.space, at.page.ID, http.StatusOK)
+	}
+	n := newSpaceNode(at.space)
+	if n.Children, err = s.children(r, at.space, n.Path, q.Has("recursive")); err != nil {
 		return err
 	}
-	if sp == nil {
-		spaces, err := s.store.ListSpaces(r.Context(), u)
-		if err != nil {
-			return err
-		}
-		root := rootNode{Type: "root", Path: "/", Title: "Geeki", Children: []spaceNode{}}
-		for _, sp := range spaces {
-			root.Children = append(root.Children, newSpaceNode(sp))
-		}
-		return writeJSON(w, http.StatusOK, root)
-	}
-	if p == nil {
-		n := newSpaceNode(sp)
-		if n.Children, err = s.children(r, sp, n.Path, q.Has("recursive")); err != nil {
-			return err
-		}
-		return writeJSON(w, http.StatusOK, n)
-	}
-	return s.writePage(w, r, sp, p.ID, http.StatusOK)
+	return writeJSON(w, http.StatusOK, n)
 }
 
 func (s *server) getHistory(w http.ResponseWriter, r *http.Request, u *store.User) error {
@@ -172,11 +233,11 @@ func readPage(r *http.Request) (*pageRequest, error) {
 
 // createPage adds a page inside the space or page named in the URL.
 func (s *server) createPage(w http.ResponseWriter, r *http.Request, u *store.User) error {
-	sp, parent, err := s.node(r, u, r.PathValue("path"), store.RoleEditor)
+	at, err := s.node(r, u, r.PathValue("path"), store.RoleEditor)
 	if err != nil {
 		return err
 	}
-	if sp == nil {
+	if at.space == nil {
 		return badRequest("pages live inside a space; to create a space, use POST /api/spaces")
 	}
 	req, err := readPage(r)
@@ -184,14 +245,14 @@ func (s *server) createPage(w http.ResponseWriter, r *http.Request, u *store.Use
 		return err
 	}
 	var parentID *int64
-	if parent != nil {
-		parentID = &parent.ID
+	if at.page != nil {
+		parentID = &at.page.ID
 	}
-	id, err := s.store.CreatePage(r.Context(), sp.ID, parentID, req.Title, req.Content, u.ID)
+	id, err := s.store.CreatePage(r.Context(), at.space.ID, parentID, req.Title, req.Content, u.ID)
 	if err != nil {
 		return err
 	}
-	return s.writePage(w, r, sp, id, http.StatusCreated)
+	return s.writePage(w, r, at.space, id, http.StatusCreated)
 }
 
 func (s *server) updatePage(w http.ResponseWriter, r *http.Request, u *store.User) error {
@@ -204,16 +265,16 @@ func (s *server) updatePage(w http.ResponseWriter, r *http.Request, u *store.Use
 		return err
 	}
 	if req.Parent != nil {
-		toSpace, to, err := s.node(r, u, *req.Parent, store.RoleEditor)
+		to, err := s.node(r, u, *req.Parent, store.RoleEditor)
 		if err != nil {
 			return err
 		}
-		if toSpace == nil || toSpace.ID != sp.ID {
+		if to.space == nil || to.space.ID != sp.ID {
 			return store.ErrBadParent
 		}
 		p.ParentID = nil
-		if to != nil {
-			p.ParentID = &to.ID
+		if to.page != nil {
+			p.ParentID = &to.page.ID
 		}
 	}
 	p.Title, p.Content, p.Version = req.Title, req.Content, req.Version

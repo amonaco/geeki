@@ -2,7 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { flattenTree } from '../util'
 
-const props = defineProps({ pages: { type: Array, required: true }, current: { type: Number, default: null } })
+const props = defineProps({
+  pages: { type: Array, required: true },
+  current: { type: Number, default: null },
+  contents: { type: String, default: 'Subpages' }, // what is inside a folder
+})
 const collapsed = ref(new Set())
 const parents = computed(() => new Map(props.pages.map((p) => [p.id, p.parentId])))
 
@@ -29,7 +33,7 @@ watch([() => props.current, parents], () => {
   <ul class="tree">
     <li v-for="p in visible" :key="p.id" :class="{ on: p.id === current }" :style="{ paddingLeft: p.depth * 16 + 'px' }">
       <button v-if="p.hasChildren" class="twisty" :class="{ open: !collapsed.has(p.id) }"
-        :aria-expanded="!collapsed.has(p.id)" :aria-label="`Subpages of ${p.title}`" @click="toggle(p.id)">
+        :aria-expanded="!collapsed.has(p.id)" :aria-label="`${contents} of ${p.title}`" @click="toggle(p.id)">
         <svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
       </button>
       <span v-else class="twisty"></span>

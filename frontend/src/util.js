@@ -6,9 +6,15 @@ export const ROLES = {
   admin: 'Space admin',
 }
 
+export const ORG_ROLES = {
+  member: 'Member',
+  admin: 'Organization admin',
+}
+
 export const canEdit = (space) => space.role === 'editor' || space.role === 'admin'
 
-export const spacePath = (space) => `/${space.key.toLowerCase()}`
+// Where the API manages a space.
+export const spaceApi = ({ key, organization }) => (organization ? `/organizations/${organization.key}` : '') + `/spaces/${key}`
 
 export const formatDate = (unix) =>
   new Date(unix * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -32,13 +38,16 @@ export function useAction(fn) {
   return { busy, error, run }
 }
 
-// The names in the address bar after the space; none for the space itself.
+// The names in the address bar after the first one.
 export const pageNames = (route) => [route.params.path ?? []].flat().filter(Boolean)
+
+// The path in the address bar, whatever it leads to.
+export const nodePath = (route) => ['', route.params.key, ...pageNames(route)].join('/')
 
 // A page's parent is the rest of its path, down to the space itself.
 export const parentPath = (path) => path.slice(0, path.lastIndexOf('/'))
 
-const within = (path, top) => path === top || path.startsWith(top + '/')
+export const within = (path, top) => path === top || path.startsWith(top + '/')
 
 // The pages from the top of the space down to path, itself included.
 export const pageTrail = (pages, path) =>

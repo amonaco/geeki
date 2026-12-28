@@ -12,7 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const fatal = ref('')
 const mySpace = computed(() => `/~${session.user?.username}`)
-// Remount a space only when the space itself changes, other views on every path.
+// In the tree, remount only when its first step changes, other views on every path.
 const viewKey = computed(() => route.params.key || route.path)
 
 router.onError((e) => { fatal.value = e.message })

@@ -204,6 +204,9 @@ td select { width: auto; }
 .page-list [aria-expanded=true] .chevron { transform: rotate(90deg); }
 .page-list .grow { overflow-wrap: anywhere; }
 .page-list .muted { font-weight: 400; white-space: nowrap; }
+.orgs strong { display: block; color: var(--ink); }
+.orgs .space-list { padding-left: 1.75rem; border-top: 0; animation: unfold .15s ease-out; }
+.orgs .none { margin: 0; padding: .6rem 0 .6rem 2.25rem; border-bottom: 1px solid var(--line); }
 .subpages { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 
 .editor .title-input { font-size: 1.6rem; font-weight: 650; color: var(--ink); }
@@ -306,4 +309,4 @@ dialog h2 { margin: 0; overflow-wrap: anywhere; }
   .space-link { flex-basis: 100%; }
   .space-list .button { margin: 0 0 .85rem .5rem; }
 }
-@media (prefers-reduced-motion: reduce) { .twisty svg, .flash-enter-active, .flash-leave-active, .page-list .chevron { transition: none; } .page-list .page-list { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .twisty svg, .flash-enter-active, .flash-leave-active, .page-list .chevron { transition: none; } .page-list .page-list, .orgs .space-list { animation: none; } }

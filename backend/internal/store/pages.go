@@ -47,7 +47,7 @@ func (s *Store) ListPages(ctx context.Context, sp *Space) ([]PageNode, error) {
 	path = func(i int) string {
 		p := &out[i]
 		if p.Path == "" {
-			parent := SpacePath(sp.Key)
+			parent := sp.Path
 			if p.ParentID != nil {
 				parent = path(index[*p.ParentID])
 			}
@@ -62,18 +62,21 @@ func (s *Store) ListPages(ctx context.Context, sp *Space) ([]PageNode, error) {
 }
 
 func (s *Store) PageByID(ctx context.Context, id int64) (*Page, error) {
-	var p Page
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.parent_id, p.slug, p.title, p.space_id, sp.key, p.content, p.version,
+	var (
+		p   Page
+		org string
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.parent_id, p.slug, p.title, p.space_id, sp.key, COALESCE(o.key, ''), p.content, p.version,
 			p.created_at, p.updated_at, c.id, c.username, c.display_name, e.id, e.username, e.display_name
-		FROM pages p JOIN spaces sp ON sp.id = p.space_id
+		FROM pages p JOIN spaces sp ON sp.id = p.space_id LEFT JOIN organizations o ON o.id = sp.org_id
 		JOIN users c ON c.id = p.created_by JOIN users e ON e.id = p.updated_by
-		WHERE p.id = ?`, id).Scan(&p.ID, &p.ParentID, &p.Name, &p.Title, &p.SpaceID, &p.SpaceKey, &p.Content, &p.Version,
+		WHERE p.id = ?`, id).Scan(&p.ID, &p.ParentID, &p.Name, &p.Title, &p.SpaceID, &p.SpaceKey, &org, &p.Content, &p.Version,
 		&p.CreatedAt, &p.UpdatedAt, &p.CreatedBy.ID, &p.CreatedBy.Username, &p.CreatedBy.DisplayName,
 		&p.UpdatedBy.ID, &p.UpdatedBy.Username, &p.UpdatedBy.DisplayName)
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	if p.Path, err = s.pagePath(ctx, p.SpaceKey, p.ID); err != nil {
+	if p.Path, err = s.pagePath(ctx, SpacePath(org, p.SpaceKey), p.ID); err != nil {
 		return nil, err
 	}
 	return &p, nil

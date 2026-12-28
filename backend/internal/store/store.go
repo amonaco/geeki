@@ -24,8 +24,9 @@ var (
 	ErrVersionConflict = errors.New("version conflict")
 	ErrUsernameTaken   = errors.New("that username is already taken")
 	ErrEmailTaken      = errors.New("that email is already in use")
-	ErrKeyTaken        = errors.New("that space key is already in use")
+	ErrKeyTaken        = errors.New("that key is already in use")
 	ErrTitleTaken      = errors.New("a page with that title already exists here")
+	ErrOrgNotEmpty     = errors.New("move or delete the spaces of this organization first")
 	ErrBadParent       = errors.New("the parent page must be in the same space and cannot be the page itself or one of its descendants")
 	ErrLastAdmin       = errors.New("there must be at least one active administrator")
 	ErrSignupClosed    = errors.New("sign-up is disabled")
@@ -47,7 +48,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := migratePaths(context.Background(), db); err != nil {
+	if err := migrate(context.Background(), db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade database: %w", err)
 	}
@@ -91,7 +92,7 @@ func mapErr(err error) error {
 			return ErrUsernameTaken
 		case strings.Contains(msg, "users.email"):
 			return ErrEmailTaken
-		case strings.Contains(msg, "spaces.key"):
+		case strings.Contains(msg, "spaces_key"), strings.Contains(msg, "organizations.key"):
 			return ErrKeyTaken
 		case strings.Contains(msg, "pages_slug"):
 			return ErrTitleTaken

@@ -89,17 +89,30 @@ func New(st *store.Store, cfg Config) http.Handler {
 	admin("GET /api/admin/users/{id}", s.adminGetUser)
 	admin("PATCH /api/admin/users/{id}", s.adminUpdateUser)
 
-	user("GET /api/spaces", s.listSpaces)
-	admin("POST /api/spaces", s.createSpace)
-	user("GET /api/spaces/{key}", s.getSpace)
-	user("PATCH /api/spaces/{key}", s.updateSpace)
-	user("DELETE /api/spaces/{key}", s.deleteSpace)
-	user("GET /api/spaces/{key}/permissions", s.listPermissions)
-	user("PUT /api/spaces/{key}/permissions/{userID}", s.setPermission)
-	user("DELETE /api/spaces/{key}/permissions/{userID}", s.removePermission)
+	user("GET /api/organizations", s.listOrganizations)
+	admin("POST /api/organizations", s.createOrganization)
+	user("GET /api/organizations/{org}", s.getOrganization)
+	user("PATCH /api/organizations/{org}", s.updateOrganization)
+	admin("DELETE /api/organizations/{org}", s.deleteOrganization)
+	user("GET /api/organizations/{org}/members", s.listMembers)
+	user("PUT /api/organizations/{org}/members/{userID}", s.setMember)
+	user("DELETE /api/organizations/{org}/members/{userID}", s.removeMember)
+
+	// The same for spaces at the root and in an organization.
+	for _, spaces := range []string{"/api/spaces", "/api/organizations/{org}/spaces"} {
+		user("GET "+spaces, s.listSpaces)
+		user("POST "+spaces, s.createSpace)
+		user("GET "+spaces+"/{key}", s.getSpace)
+		user("PATCH "+spaces+"/{key}", s.updateSpace)
+		user("DELETE "+spaces+"/{key}", s.deleteSpace)
+		user("GET "+spaces+"/{key}/permissions", s.listPermissions)
+		user("PUT "+spaces+"/{key}/permissions/{userID}", s.setPermission)
+		user("DELETE "+spaces+"/{key}/permissions/{userID}", s.removePermission)
+	}
 
 	// Everything is a node in one tree: / is the root, /ops a space, and
-	// /ops/guides/deploying a page. Actions never appear in the path.
+	// /ops/guides/deploying a page. In an organization they are /acme,
+	// /acme/ops and /acme/ops/guides/deploying. Actions never appear in the path.
 	user("GET /api/tree/{path...}", s.getNode) // ?recursive, ?history, ?version=N
 	user("POST /api/tree/{path...}", s.createPage)
 	user("PUT /api/tree/{path...}", s.updatePage)
@@ -185,7 +198,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrVersionConflict):
 		status, msg = http.StatusConflict, "someone else changed this page while you were editing it"
 	case errors.Is(err, store.ErrUsernameTaken), errors.Is(err, store.ErrEmailTaken),
-		errors.Is(err, store.ErrKeyTaken), errors.Is(err, store.ErrTitleTaken), errors.Is(err, store.ErrLastAdmin):
+		errors.Is(err, store.ErrKeyTaken), errors.Is(err, store.ErrTitleTaken), errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrOrgNotEmpty):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, store.ErrBadParent):
 		status, msg = http.StatusBadRequest, err.Error()

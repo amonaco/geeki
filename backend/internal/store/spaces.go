@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // Role is a user's access level in a space. The zero value means no access.
@@ -20,39 +21,46 @@ var roleRank = map[Role]int{RoleNone: 0, RoleViewer: 1, RoleEditor: 2, RoleAdmin
 func (r Role) AtLeast(min Role) bool { return roleRank[r] >= roleRank[min] }
 
 type Space struct {
-	ID          int64    `json:"id"`
-	Key         string   `json:"key"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	DefaultRole Role     `json:"defaultRole"`
-	Owner       *UserRef `json:"owner"` // set only for personal spaces
-	Role        Role     `json:"role"`  // the requesting user's effective role
-	CreatedAt   int64    `json:"createdAt"`
+	ID           int64    `json:"id"`
+	Key          string   `json:"key"`
+	Path         string   `json:"path"`
+	Organization *OrgRef  `json:"organization"` // nil at the root
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	DefaultRole  Role     `json:"defaultRole"`
+	Owner        *UserRef `json:"owner"` // set only for personal spaces
+	Role         Role     `json:"role"`  // the requesting user's effective role
+	CreatedAt    int64    `json:"createdAt"`
 }
 
 // effectiveRole is the single place where space access is decided:
 //   - the owner of a personal space administers it;
 //   - site administrators administer every shared space, but get no special
 //     access to other people's personal spaces;
+//   - administrators of an organization administer every space in it;
 //   - everyone else gets the higher of the space default and their own grant.
-func effectiveRole(sp *Space, u *User, granted Role) Role {
+//     In an organization, the default is only for its members.
+func effectiveRole(sp *Space, u *User, granted Role, inOrg OrgRole) Role {
 	if sp.Owner != nil && sp.Owner.ID == u.ID {
 		return RoleAdmin
 	}
-	if sp.Owner == nil && u.IsAdmin {
+	if sp.Owner == nil && (u.IsAdmin || inOrg == OrgAdmin) {
 		return RoleAdmin
 	}
-	if granted.AtLeast(sp.DefaultRole) {
+	if granted.AtLeast(sp.DefaultRole) || sp.Organization != nil && inOrg == OrgNone {
 		return granted
 	}
 	return sp.DefaultRole
 }
 
 const spaceQuery = `SELECT sp.id, sp.key, sp.name, sp.description, sp.default_role, sp.created_at,
-		o.id, o.username, o.display_name, COALESCE(p.role, '')
+		o.id, o.username, o.display_name, COALESCE(p.role, ''),
+		org.id, org.key, org.name, COALESCE(m.role, '')
 	FROM spaces sp
 	LEFT JOIN users o ON o.id = sp.owner_id
-	LEFT JOIN space_permissions p ON p.space_id = sp.id AND p.user_id = ? `
+	LEFT JOIN organizations org ON org.id = sp.org_id
+	LEFT JOIN organization_members m ON m.org_id = sp.org_id AND m.user_id = ?1
+	LEFT JOIN space_permissions p ON p.space_id = sp.id AND p.user_id = ?1 `
 
 func scanSpace(row scanner, u *User) (*Space, error) {
 	var (
@@ -60,15 +68,23 @@ func scanSpace(row scanner, u *User) (*Space, error) {
 		ownerID         sql.NullInt64
 		ownerName, disp sql.NullString
 		granted         Role
+		orgID           sql.NullInt64
+		orgKey, orgName sql.NullString
+		inOrg           OrgRole
 	)
 	if err := row.Scan(&sp.ID, &sp.Key, &sp.Name, &sp.Description, &sp.DefaultRole, &sp.CreatedAt,
-		&ownerID, &ownerName, &disp, &granted); err != nil {
+		&ownerID, &ownerName, &disp, &granted,
+		&orgID, &orgKey, &orgName, &inOrg); err != nil {
 		return nil, mapErr(err)
 	}
 	if ownerID.Valid {
 		sp.Owner = &UserRef{ownerID.Int64, ownerName.String, disp.String}
 	}
-	sp.Role = effectiveRole(&sp, u, granted)
+	if orgID.Valid {
+		sp.Organization = &OrgRef{orgID.Int64, orgKey.String, orgName.String}
+	}
+	sp.Path = SpacePath(orgKey.String, sp.Key)
+	sp.Role = effectiveRole(&sp, u, granted, inOrg)
 	return &sp, nil
 }
 
@@ -92,22 +108,41 @@ func (s *Store) ListSpaces(ctx context.Context, u *User) ([]*Space, error) {
 	return out, rows.Err()
 }
 
-// SpaceByKey loads a space with u's role in it. The role may be RoleNone.
-func (s *Store) SpaceByKey(ctx context.Context, key string, u *User) (*Space, error) {
-	return scanSpace(s.db.QueryRowContext(ctx, spaceQuery+`WHERE sp.key = ?`, u.ID, key), u)
+// SpaceByKey loads a space with u's role in it, which may be RoleNone. orgID is
+// 0 at the root. A space that has moved is also found where it used to be, so
+// its Path may differ.
+func (s *Store) SpaceByKey(ctx context.Context, orgID int64, key string, u *User) (*Space, error) {
+	sp, err := scanSpace(s.db.QueryRowContext(ctx, spaceQuery+`WHERE COALESCE(sp.org_id, 0) = ?2 AND sp.key = ?3`, u.ID, orgID, key), u)
+	if errors.Is(err, ErrNotFound) {
+		return scanSpace(s.db.QueryRowContext(ctx, spaceQuery+`JOIN space_aliases a ON a.space_id = sp.id
+			WHERE a.org_id = ?2 AND a.key = ?3`, u.ID, orgID, key), u)
+	}
+	return sp, err
 }
 
 func (s *Store) SpaceByID(ctx context.Context, id int64, u *User) (*Space, error) {
-	return scanSpace(s.db.QueryRowContext(ctx, spaceQuery+`WHERE sp.id = ?`, u.ID, id), u)
+	return scanSpace(s.db.QueryRowContext(ctx, spaceQuery+`WHERE sp.id = ?2`, u.ID, id), u)
 }
 
-// CreateSpace adds a shared space and makes its creator a space admin.
+// orgID is how the space is stored: NULL at the root.
+func (sp *Space) orgID() *int64 {
+	if sp.Organization == nil {
+		return nil
+	}
+	return &sp.Organization.ID
+}
+
+// CreateSpace adds a shared space, in sp.Organization if it is set, and makes
+// its creator a space admin.
 func (s *Store) CreateSpace(ctx context.Context, sp *Space, creatorID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := freeAtRoot(ctx, tx, sp); err != nil {
+			return err
+		}
 		sp.CreatedAt = now()
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO spaces (key, name, description, default_role, created_at) VALUES (?, ?, ?, ?, ?)`,
-			sp.Key, sp.Name, sp.Description, sp.DefaultRole, sp.CreatedAt)
+			`INSERT INTO spaces (org_id, key, name, description, default_role, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			sp.orgID(), sp.Key, sp.Name, sp.Description, sp.DefaultRole, sp.CreatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -115,15 +150,62 @@ func (s *Store) CreateSpace(ctx context.Context, sp *Space, creatorID int64) err
 			return err
 		}
 		sp.Role = RoleAdmin
+		sp.setPath()
 		_, err = tx.ExecContext(ctx, `INSERT INTO space_permissions (space_id, user_id, role) VALUES (?, ?, ?)`,
 			sp.ID, creatorID, RoleAdmin)
 		return err
 	})
 }
 
+func (sp *Space) setPath() {
+	org := ""
+	if sp.Organization != nil {
+		org = sp.Organization.Key
+	}
+	sp.Path = SpacePath(org, sp.Key)
+}
+
+// freeAtRoot makes sure that a space at the root is not hidden by an
+// organization with the same key. An index covers the other spaces.
+func freeAtRoot(ctx context.Context, tx *sql.Tx, sp *Space) error {
+	if sp.Organization != nil {
+		return nil
+	}
+	return keyFree(tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM organizations WHERE key = ?)`, sp.Key))
+}
+
+func keyFree(row *sql.Row) error {
+	var taken bool
+	if err := row.Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return ErrKeyTaken
+	}
+	return nil
+}
+
+// UpdateSpace saves a space's details. If its organization changed, the space
+// moves there with everything in it, and its old address becomes an alias.
 func (s *Store) UpdateSpace(ctx context.Context, sp *Space) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE spaces SET name = ?, description = ?, default_role = ? WHERE id = ?`,
-		sp.Name, sp.Description, sp.DefaultRole, sp.ID))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var old int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(org_id, 0) FROM spaces WHERE id = ?`, sp.ID).Scan(&old); err != nil {
+			return mapErr(err)
+		}
+		if old != parentKey(sp.orgID()) {
+			if err := freeAtRoot(ctx, tx, sp); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO space_aliases (org_id, key, space_id) VALUES (?, ?, ?)
+				ON CONFLICT (org_id, key) DO UPDATE SET space_id = excluded.space_id`, old, sp.Key, sp.ID); err != nil {
+				return err
+			}
+			sp.setPath()
+		}
+		return affected(tx.ExecContext(ctx, `UPDATE spaces SET org_id = ?, name = ?, description = ?, default_role = ? WHERE id = ?`,
+			sp.orgID(), sp.Name, sp.Description, sp.DefaultRole, sp.ID))
+	})
 }
 
 // DeleteSpace removes a space; its pages, revisions and permissions cascade.

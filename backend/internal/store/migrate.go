@@ -7,22 +7,34 @@ import (
 	"log"
 )
 
-// migratePaths upgrades a database from before pages had paths: it names every
-// page after its title and drops the rule that titles are unique per space.
-// SQLite cannot drop that constraint, so the table is rebuilt from schema.sql.
-func migratePaths(ctx context.Context, db *sql.DB) (err error) {
+// migrate upgrades older databases, changing everything or nothing:
+//   - before pages had paths: it names every page after its title and drops the
+//     rule that titles are unique per space;
+//   - before organizations: it drops the rule that space keys are unique
+//     everywhere. All spaces stay at the root.
+//
+// SQLite cannot drop those rules, so the tables are rebuilt from schema.sql.
+func migrate(ctx context.Context, db *sql.DB) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	var old bool
-	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pages')
-		AND NOT EXISTS (SELECT 1 FROM pragma_table_info('pages') WHERE name = 'slug')`).Scan(&old); err != nil || !old {
+	lacks := func(table, column string) (old bool, err error) {
+		err = conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)
+			AND NOT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, table, table, column).Scan(&old)
+		return old, err
+	}
+	oldPages, err := lacks("pages", "slug")
+	if err != nil {
+		return err
+	}
+	oldSpaces, err := lacks("spaces", "org_id")
+	if err != nil || !oldPages && !oldSpaces {
 		return err
 	}
 
-	// Without this, dropping the table would delete every revision with it. It
+	// Without this, dropping a table would delete what refers to it. It
 	// has no effect inside a transaction, so it is set around this one.
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = 0`); err != nil {
 		return err
@@ -37,9 +49,41 @@ func migratePaths(ctx context.Context, db *sql.DB) (err error) {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE old_pages AS SELECT * FROM pages; DROP TABLE pages; `+schema); err != nil {
+	// Both tables make way before schema.sql runs, as it expects the new ones.
+	var before, after string
+	if oldPages {
+		before += `CREATE TEMP TABLE old_pages AS SELECT * FROM pages; DROP TABLE pages; `
+	}
+	if oldSpaces {
+		before += `CREATE TEMP TABLE old_spaces AS SELECT * FROM spaces; DROP TABLE spaces; `
+		after = `INSERT INTO spaces (id, key, name, description, default_role, owner_id, created_at)
+			SELECT id, key, name, description, default_role, owner_id, created_at FROM old_spaces;
+			DROP TABLE old_spaces;`
+	}
+	if _, err := tx.ExecContext(ctx, before+schema+after); err != nil {
 		return err
 	}
+	if oldPages {
+		if err := namePages(ctx, tx); err != nil {
+			return err
+		}
+	}
+	var broken int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&broken); err != nil {
+		return err
+	}
+	if broken > 0 {
+		return errors.New("references do not match up; nothing was changed")
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	log.Print("database upgraded")
+	return nil
+}
+
+// namePages fills the new pages table from old_pages.
+func namePages(ctx context.Context, tx *sql.Tx) error {
 	type row struct {
 		id, spaceID int64
 		parentID    *int64
@@ -73,19 +117,6 @@ func migratePaths(ctx context.Context, db *sql.DB) (err error) {
 			return err
 		}
 	}
-	var broken int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&broken); err != nil {
-		return err
-	}
-	if broken > 0 {
-		return errors.New("page references do not match up; nothing was changed")
-	}
-	if _, err := tx.ExecContext(ctx, `DROP TABLE old_pages`); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	log.Printf("database upgraded: %d pages now have a path", len(pages))
-	return nil
+	_, err = tx.ExecContext(ctx, `DROP TABLE old_pages`)
+	return err
 }

@@ -27,17 +27,48 @@ CREATE TABLE IF NOT EXISTS google_accounts (
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
 );
 
--- default_role is what every signed-in user gets ('' = members only).
+-- An organization groups spaces: /acme/ops is the space OPS in ACME. Its key
+-- shares the root of the tree with spaces that have no organization.
+CREATE TABLE IF NOT EXISTS organizations (
+    id          INTEGER PRIMARY KEY,
+    key         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS organization_members (
+    org_id  INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role    TEXT NOT NULL CHECK (role IN ('member', 'admin')),
+    PRIMARY KEY (org_id, user_id)
+);
+
+-- org_id is NULL for spaces at the root. default_role is what every member of
+-- the organization gets, or every signed-in user at the root ('' = nobody).
 -- owner_id is set only for personal spaces ("My space").
 CREATE TABLE IF NOT EXISTS spaces (
     id           INTEGER PRIMARY KEY,
-    key          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    org_id       INTEGER REFERENCES organizations(id),
+    key          TEXT NOT NULL COLLATE NOCASE,
     name         TEXT NOT NULL,
     description  TEXT NOT NULL DEFAULT '',
     default_role TEXT NOT NULL DEFAULT '' CHECK (default_role IN ('', 'viewer', 'editor')),
     owner_id     INTEGER UNIQUE REFERENCES users(id),
     created_at   INTEGER NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS spaces_key ON spaces(COALESCE(org_id, 0), key);
+
+-- Where a space used to be, so old addresses still lead to it after a move.
+-- org_id is 0 at the root.
+CREATE TABLE IF NOT EXISTS space_aliases (
+    org_id   INTEGER NOT NULL,
+    key      TEXT NOT NULL COLLATE NOCASE,
+    space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+    PRIMARY KEY (org_id, key)
+);
+CREATE INDEX IF NOT EXISTS space_aliases_space ON space_aliases(space_id);
 
 CREATE TABLE IF NOT EXISTS space_permissions (
     space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,

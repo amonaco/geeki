@@ -3,7 +3,7 @@ import { computed, onMounted, provide, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, node } from '../api'
 import { openSpace } from '../openSpace'
-import { pageNames, spacePath, useAction } from '../util'
+import { nodePath, useAction } from '../util'
 import PageEditor from './PageEditor.vue'
 import PageHistory from './PageHistory.vue'
 import PageVersion from './PageVersion.vue'
@@ -13,26 +13,35 @@ import SpaceSettings from './SpaceSettings.vue'
 
 const route = useRoute()
 const router = useRouter()
-const spaceKey = route.params.key // this view is remounted when the key changes
+// This view is remounted when base, the space's address, changes. loaded is the
+// API's answer for it, if it was fetched already.
+const props = defineProps({ base: { type: String, required: true }, loaded: { type: Object, default: null } })
+const { base } = props
 const space = ref(null)
 const pages = ref([])
 
 async function reloadPages() {
-  const root = await api.get(node(`/${spaceKey}`, '?recursive'))
+  const root = await api.get(node(base, '?recursive'))
   pages.value = root.children
   return root
 }
-const { error, run: load } = useAction(async () => { space.value = (await reloadPages()).space })
+const { error, run: load } = useAction(async () => {
+  const root = props.loaded ?? await reloadPages()
+  // An old address of a space that has moved, or written differently.
+  if (root.path !== base) return router.replace({ path: root.path + path.value.slice(base.length), query: route.query, hash: route.hash })
+  pages.value = root.children
+  space.value = root.space
+})
 onMounted(load)
-watchEffect(() => { openSpace.value = { key: spaceKey, space: space.value, pages: pages.value, error: error.value } })
+watchEffect(() => { openSpace.value = { base, space: space.value, pages: pages.value, error: error.value } })
 
 provide('space', space)
 provide('pages', pages)
 provide('reloadPages', reloadPages)
 
-// The address bar names a page by its path, or the space itself when names is empty.
-const names = computed(() => pageNames(route))
-const path = computed(() => ['', spaceKey, ...names.value].join('/'))
+// The address bar names a page, or the space itself.
+const path = computed(() => nodePath(route))
+const isPage = computed(() => path.value !== base)
 const page = computed(() => pages.value.find((p) => p.path === path.value))
 const missing = ref('')
 
@@ -40,11 +49,11 @@ const missing = ref('')
 // someone just added. The API knows where it leads.
 watch([path, space], async () => {
   missing.value = ''
-  if (!space.value || page.value) return
+  if (!space.value || !isPage.value || page.value) return
   const wanted = path.value
   try {
-    const canonical = names.value.length ? (await api.get(node(wanted))).path : spacePath(space.value)
-    if (names.value.length) await reloadPages()
+    const { path: canonical } = await api.get(node(wanted))
+    await reloadPages()
     if (path.value === wanted && canonical !== wanted) await router.replace({ path: canonical, query: route.query, hash: route.hash })
   } catch (e) {
     if (path.value === wanted) missing.value = e.message
@@ -53,11 +62,10 @@ watch([path, space], async () => {
 
 const view = computed(() => {
   const { action, version, from } = route.query
-  const isPage = names.value.length > 0
-  if (isPage && !page.value) return null
+  if (isPage.value && !page.value) return null
   const key = route.fullPath
   if (action === 'new') return { is: PageEditor, key, props: { parent: path.value } }
-  if (!isPage) return { is: action === 'settings' ? SpaceSettings : SpaceOverview, key }
+  if (!isPage.value) return { is: action === 'settings' ? SpaceSettings : SpaceOverview, key }
   const props = { path: path.value }
   if (version) return { is: PageVersion, key: `versions of ${path.value}`, props: { ...props, version, from } } // switches in place
   return { is: { edit: PageEditor, history: PageHistory }[action] ?? PageView, key, props }
@@ -67,7 +75,7 @@ const view = computed(() => {
 <template>
   <main v-if="error" class="page">
     <h1>Can't open this space</h1>
-    <p class="muted">{{ error === 'Not found' ? `There is no space "${spaceKey}", or you don't have access to it.` : error }}</p>
+    <p class="muted">{{ error === 'Not found' ? `There is no space "${base.slice(1)}", or you don't have access to it.` : error }}</p>
     <RouterLink to="/">Back to spaces</RouterLink>
   </main>
   <main v-else-if="missing" class="doc">

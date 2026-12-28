@@ -1,6 +1,6 @@
 <script setup>
 import { inject } from 'vue'
-import { canEdit, spacePath } from '../util'
+import { canEdit } from '../util'
 import PageList from '../components/PageList.vue'
 
 const space = inject('space')
@@ -11,7 +11,7 @@ const pages = inject('pages')
   <main class="doc">
     <div class="page-head">
       <h1>{{ space.name }}</h1>
-      <RouterLink v-if="space.role === 'admin'" :to="`${spacePath(space)}?action=settings`" class="button">Space settings</RouterLink>
+      <RouterLink v-if="space.role === 'admin'" :to="`${space.path}?action=settings`" class="button">Space settings</RouterLink>
     </div>
     <p v-if="space.description" class="lead">{{ space.description }}</p>
     <p v-if="space.owner" class="muted">
@@ -23,7 +23,7 @@ const pages = inject('pages')
     </template>
     <div v-else class="empty">
       <p>{{ canEdit(space) ? 'This space is empty. Add the first page to get started.' : 'Nothing has been written here yet.' }}</p>
-      <RouterLink v-if="canEdit(space)" :to="`${spacePath(space)}?action=new`" class="button primary">Create page</RouterLink>
+      <RouterLink v-if="canEdit(space)" :to="`${space.path}?action=new`" class="button primary">Create page</RouterLink>
     </div>
   </main>
 </template>

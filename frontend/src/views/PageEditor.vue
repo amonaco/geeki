@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { api, node } from '../api'
 import { flash } from '../flash'
 import { session } from '../session'
-import { canEdit, flattenTree, parentPath, spacePath, useAction } from '../util'
+import { canEdit, flattenTree, parentPath, useAction } from '../util'
 import MarkdownBody from '../components/MarkdownBody.vue'
 
 const props = defineProps({ path: String, parent: String }) // a page to edit, or where to add one
@@ -60,7 +60,7 @@ onBeforeUnmount(() => removeEventListener('beforeunload', beforeUnload))
       <input v-model="form.title" class="title-input" required maxlength="200" placeholder="Page title" aria-label="Page title" :autofocus="!path" />
       <label class="inline">Parent page
         <select v-model="form.parent">
-          <option :value="spacePath(space)">None (top level)</option>
+          <option :value="space.path">None (top level)</option>
           <option v-for="p in parentOptions" :key="p.id" :value="p.path">{{ '\u00a0\u00a0\u00a0'.repeat(p.depth) + p.title }}</option>
         </select>
       </label>

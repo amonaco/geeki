@@ -21,7 +21,8 @@ func slugify(title string) string {
 	return strings.Join(words, "-")
 }
 
-// parentKey is how the slug index and page_aliases write "top of the space".
+// parentKey is how indexes and aliases write "no parent": the top of a space
+// for a page, and the root for a space.
 func parentKey(parentID *int64) int64 {
 	if parentID == nil {
 		return 0
@@ -83,7 +84,7 @@ func (s *Store) PageByPath(ctx context.Context, spaceID int64, names []string) (
 }
 
 // pagePath builds a page's path by walking up to the top of its space.
-func (s *Store) pagePath(ctx context.Context, spaceKey string, id int64) (string, error) {
+func (s *Store) pagePath(ctx context.Context, spacePath string, id int64) (string, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		WITH RECURSIVE up(parent_id, slug, height) AS (
 			SELECT parent_id, slug, 0 FROM pages WHERE id = ?
@@ -95,7 +96,7 @@ func (s *Store) pagePath(ctx context.Context, spaceKey string, id int64) (string
 		return "", err
 	}
 	defer rows.Close()
-	path := SpacePath(spaceKey)
+	path := spacePath
 	for rows.Next() {
 		var slug string
 		if err := rows.Scan(&slug); err != nil {
@@ -107,4 +108,10 @@ func (s *Store) pagePath(ctx context.Context, spaceKey string, id int64) (string
 }
 
 // SpacePath is where a space lives. Keys ignore case, and paths are lower case.
-func SpacePath(key string) string { return "/" + strings.ToLower(key) }
+// The organization is empty for a space at the root.
+func SpacePath(org, key string) string {
+	if org == "" {
+		return "/" + strings.ToLower(key)
+	}
+	return "/" + strings.ToLower(org+"/"+key)
+}
