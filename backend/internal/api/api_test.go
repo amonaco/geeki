@@ -12,8 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"geeki/internal/store"
 )
+
+func init() { hashCost = bcrypt.MinCost }
 
 type client struct {
 	t    *testing.T
@@ -75,6 +79,7 @@ func (c *client) signup(name string) obj {
 	c.t.Helper()
 	return c.do("POST", "/api/auth/register", obj{
 		"username": name, "email": name + "@example.com", "displayName": name, "password": "password-" + name,
+		"captcha": c.captcha(),
 	}, 201)
 }
 
@@ -93,12 +98,12 @@ func TestAuthAndProfile(t *testing.T) {
 	// isAdmin in a sign-up body must be ignored.
 	mallory := newClient()
 	if u := mallory.do("POST", "/api/auth/register", obj{"username": "mallory", "email": "m@example.com",
-		"displayName": "M", "password": "password-m", "isAdmin": true}, 201); u["isAdmin"] != false {
+		"displayName": "M", "password": "password-m", "isAdmin": true, "captcha": mallory.captcha()}, 201); u["isAdmin"] != false {
 		t.Fatal("sign-up must not grant admin")
 	}
 
 	newClient().do("POST", "/api/auth/register", obj{"username": "ALICE", "email": "x@example.com",
-		"displayName": "A", "password": "12345678"}, 409)
+		"displayName": "A", "password": "12345678", "captcha": mallory.captcha()}, 409)
 	newClient().do("POST", "/api/auth/login", obj{"login": "bob", "password": "nope"}, 401)
 	newClient().do("POST", "/api/auth/login", obj{"login": "ghost", "password": "nope"}, 401)
 

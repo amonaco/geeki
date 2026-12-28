@@ -15,6 +15,9 @@ import (
 
 var usernameRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]{0,30}[a-z0-9])$`)
 
+// hashCost makes guessing slow. Only tests lower it.
+var hashCost = bcrypt.DefaultCost
+
 // dummyHash is compared against when a login names no user, so that response
 // time does not reveal which accounts exist.
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("geeki"), bcrypt.DefaultCost)
@@ -80,7 +83,7 @@ func hashPassword(pw string) (string, error) {
 	if err := checkPassword(pw); err != nil {
 		return "", err
 	}
-	h, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte(pw), hashCost)
 	return string(h), err
 }
 
@@ -120,8 +123,26 @@ func (s *server) setCookie(w http.ResponseWriter, value string, maxAge int) {
 }
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) error {
-	var req newUserRequest
+	var req struct {
+		newUserRequest
+		Captcha captchaAnswer `json:"captcha"`
+	}
 	if err := readJSON(r, &req); err != nil {
+		return err
+	}
+	hasUsers, err := s.store.HasUsers(r.Context())
+	if err != nil {
+		return err
+	}
+	if hasUsers { // nothing to protect while setting up Geeki
+		if !s.cfg.SignupEnabled {
+			return store.ErrSignupClosed
+		}
+		if err := s.guard.captcha.check(req.Captcha); err != nil {
+			return err
+		}
+	}
+	if _, err := s.guard.signups.take(clientAddr(r)); err != nil {
 		return err
 	}
 	u, err := req.toUser()
@@ -135,21 +156,48 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) error {
-	var req struct{ Login, Password string }
+	var req struct {
+		Login, Password string
+		Captcha         captchaAnswer
+	}
 	if err := readJSON(r, &req); err != nil {
 		return err
 	}
-	u, err := s.store.UserByLogin(r.Context(), strings.TrimSpace(req.Login))
+	login := strings.TrimSpace(req.Login)
+	u, err := s.store.UserByLogin(r.Context(), login)
 	hash := dummyHash
 	if err == nil {
 		hash = []byte(u.PasswordHash)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+
+	account, addr := accountKey(u, login), clientAddr(r)
+	if _, err := s.guard.addrs.check(addr); err != nil {
+		return err
+	}
+	failures, err := s.guard.accounts.check(account)
+	if err != nil {
+		return err
+	}
+	if failures >= captchaAfter {
+		if err := s.guard.captcha.check(req.Captcha); err != nil {
+			return err
+		}
+	}
+	if _, err := s.guard.addrs.take(addr); err != nil {
+		return err
+	}
+	if failures, err = s.guard.accounts.take(account); err != nil {
+		return err
+	}
+
 	match := bcrypt.CompareHashAndPassword(hash, []byte(req.Password)) == nil
 	if u == nil || !match || !u.IsActive {
-		return &httpError{http.StatusUnauthorized, "wrong username or password"}
+		return &httpError{status: http.StatusUnauthorized, msg: "wrong username or password", captcha: failures >= captchaAfter}
 	}
+	s.guard.accounts.reset(account)
+	s.guard.addrs.giveBack(addr)
 	return s.startSession(w, r, u, http.StatusOK)
 }
 
@@ -198,9 +246,14 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u *store
 	if err := readJSON(r, &req); err != nil {
 		return err
 	}
+	account := accountKey(u, "")
+	if _, err := s.guard.passwords.take(account); err != nil {
+		return err
+	}
 	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.CurrentPassword)) != nil {
 		return badRequest("current password is wrong")
 	}
+	s.guard.passwords.reset(account)
 	hash, err := hashPassword(req.NewPassword)
 	if err != nil {
 		return err

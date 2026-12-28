@@ -48,7 +48,7 @@ func (s *server) adminImportUsers(w http.ResponseWriter, r *http.Request, _ *sto
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			return &httpError{http.StatusRequestEntityTooLarge, "that file is too large"}
+			return &httpError{status: http.StatusRequestEntityTooLarge, msg: "that file is too large"}
 		}
 		return err
 	}

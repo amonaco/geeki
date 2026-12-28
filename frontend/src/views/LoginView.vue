@@ -1,16 +1,26 @@
 <script setup>
-import { onMounted, reactive } from 'vue'
+import { onMounted, reactive, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { config, loadConfig } from '../config'
 import { signIn } from '../session'
 import { useAction } from '../util'
+import CaptchaField from '../components/CaptchaField.vue'
 
 const route = useRoute()
 const router = useRouter()
 const form = reactive({ login: '', password: '' })
+const needsCaptcha = ref(false) // after a few wrong passwords
+const captcha = ref({})
+const sum = useTemplateRef('sum')
 
 const { busy, error, run: submit } = useAction(async () => {
-  await signIn('/auth/login', form)
+  try {
+    await signIn('/auth/login', { ...form, captcha: captcha.value })
+  } catch (e) {
+    sum.value?.renew() // each sum works once
+    if (e.data?.captchaRequired) needsCaptcha.value = true
+    throw e
+  }
   await router.push(typeof route.query.redirect === 'string' ? route.query.redirect : '/')
 })
 
@@ -38,6 +48,7 @@ onMounted(async () => {
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <label>Username or email<input v-model="form.login" required autofocus autocomplete="username" /></label>
       <label>Password<input v-model="form.password" type="password" required autocomplete="current-password" /></label>
+      <CaptchaField v-if="needsCaptcha" ref="sum" v-model="captcha" />
       <button class="primary" :disabled="busy">Log in</button>
       <p v-if="config.signupEnabled" class="muted">New here? <RouterLink :to="{ path: '/register', query: route.query }">Create an account</RouterLink></p>
       <p v-else-if="config.signupEnabled === false" class="muted">Need an account? Ask a Geeki administrator.</p>

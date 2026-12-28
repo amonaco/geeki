@@ -59,6 +59,7 @@ JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error
 |---|---|---|
 | `GET /api/config` | Is sign-up open, is this the first run | anyone |
 | `POST /api/auth/register`, `/login`, `/logout` | Sessions | anyone |
+| `GET /api/auth/captcha` | A small sum to solve, for sign-up and for login after wrong passwords | anyone |
 | `GET /api/auth/google`, `/callback` | Log in with Google, when set up | anyone |
 | `GET, PATCH /api/me`, `POST /api/me/password` | Own profile | signed in |
 | `GET /api/users?q=`, `GET /api/users/{username}` | Find people, public profile | signed in |
@@ -78,6 +79,13 @@ JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error
 | `GET /api/pages/{id}` | A page by its permanent number | viewer |
 
 `PUT` must send the `version` that was loaded; a stale version gets a 409 instead of overwriting someone else's edit.
+
+## Limits on attempts
+
+- **Login:** after 3 wrong passwords for an account you also have to solve a sum, such as `(5 * 3) - 1`. After 10 in 15 minutes the account is blocked until the 15 minutes are over. One network address can fail 50 times.
+- **Sign-up:** always asks for a sum, except for the first account. 20 an hour from one network address.
+
+The counts are kept in memory, so restarting the API clears them. Behind a proxy on the same machine, make sure it adds `X-Forwarded-For`. The code is in `backend/internal/api/guard.go`.
 
 ## Everything is a path
 
@@ -112,7 +120,7 @@ frontend/src             Vue app (views, components, API client)
 
 ## Still open
 
-No login rate limiting, self-service password reset or email verification; no versioned database migrations; permissions go to individual users, not groups.
+No self-service password reset or email verification; no versioned database migrations; permissions go to individual users, not groups.
 
 ## Database: SQLite now, Postgres later
 

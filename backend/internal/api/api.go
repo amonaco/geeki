@@ -30,21 +30,24 @@ type Config struct {
 type server struct {
 	store *store.Store
 	cfg   Config
+	guard *guard
 }
 
 // httpError is an error whose message is safe to show to the client.
 type httpError struct {
-	status int
-	msg    string
+	status  int
+	msg     string
+	wait    time.Duration // when to try again, for 429
+	captcha bool          // the next try has to come with a solved sum
 }
 
 func (e *httpError) Error() string { return e.msg }
 
-func badRequest(msg string) error { return &httpError{http.StatusBadRequest, msg} }
+func badRequest(msg string) error { return &httpError{status: http.StatusBadRequest, msg: msg} }
 
 var (
-	errForbidden = &httpError{http.StatusForbidden, "you do not have permission to do that"}
-	errNoSession = &httpError{http.StatusUnauthorized, "please sign in"}
+	errForbidden = &httpError{status: http.StatusForbidden, msg: "you do not have permission to do that"}
+	errNoSession = &httpError{status: http.StatusUnauthorized, msg: "please sign in"}
 )
 
 type handler func(w http.ResponseWriter, r *http.Request) error
@@ -52,7 +55,7 @@ type userHandler func(w http.ResponseWriter, r *http.Request, u *store.User) err
 
 func New(st *store.Store, cfg Config) http.Handler {
 	cfg.Google.setDefaults()
-	s := &server{st, cfg}
+	s := &server{st, cfg, newGuard()}
 	mux := http.NewServeMux()
 
 	public := func(pattern string, h handler) { mux.HandleFunc(pattern, s.wrap(h)) }
@@ -67,6 +70,7 @@ func New(st *store.Store, cfg Config) http.Handler {
 	}
 
 	public("GET /api/config", s.getConfig)
+	public("GET /api/auth/captcha", s.getCaptcha)
 	public("POST /api/auth/register", s.register)
 	public("POST /api/auth/login", s.login)
 	public("POST /api/auth/logout", s.logout)
@@ -104,7 +108,7 @@ func New(st *store.Store, cfg Config) http.Handler {
 
 	// Kept distinct from "not found", which means a missing user, space or page.
 	public("/api/", func(http.ResponseWriter, *http.Request) error {
-		return &httpError{http.StatusNotFound, "the running API does not have this feature. If Geeki was just updated, restart the API"}
+		return &httpError{status: http.StatusNotFound, msg: "the running API does not have this feature. If Geeki was just updated, restart the API"}
 	})
 	return mux
 }
@@ -113,7 +117,7 @@ func (s *server) wrap(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !sameOrigin(r) {
-			writeError(w, r, &httpError{http.StatusForbidden, "cross-origin request rejected"})
+			writeError(w, r, &httpError{status: http.StatusForbidden, msg: "cross-origin request rejected"})
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
@@ -165,10 +169,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	status, msg := http.StatusInternalServerError, "internal error"
+	body := map[string]any{}
 	var he *httpError
 	switch {
 	case errors.As(err, &he):
 		status, msg = he.status, he.msg
+		if he.captcha {
+			body["captchaRequired"] = true
+		}
+		if he.wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(he.wait.Seconds())+1))
+		}
 	case errors.Is(err, store.ErrNotFound):
 		status, msg = http.StatusNotFound, "not found"
 	case errors.Is(err, store.ErrVersionConflict):
@@ -185,14 +196,15 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
-	writeJSON(w, status, map[string]string{"error": msg})
+	body["error"] = msg
+	writeJSON(w, status, body)
 }
 
 func readJSON(r *http.Request, v any) error {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			return &httpError{http.StatusRequestEntityTooLarge, "that is too large to save"}
+			return &httpError{status: http.StatusRequestEntityTooLarge, msg: "that is too large to save"}
 		}
 		return badRequest("invalid JSON body")
 	}

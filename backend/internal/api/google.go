@@ -52,7 +52,7 @@ func (s *server) googleRedirectURI() string {
 
 func (s *server) googleStart(w http.ResponseWriter, r *http.Request) error {
 	if s.cfg.Google.ClientID == "" {
-		return &httpError{http.StatusNotFound, "logging in with Google is not set up"}
+		return &httpError{status: http.StatusNotFound, msg: "logging in with Google is not set up"}
 	}
 	state, nonce, verifier := rand.Text(), rand.Text(), rand.Text()+rand.Text()
 	back := base64.RawURLEncoding.EncodeToString([]byte(localPath(r.URL.Query().Get("redirect"))))
