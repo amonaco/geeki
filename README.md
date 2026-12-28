@@ -104,7 +104,13 @@ backend/internal/store   SQLite schema and queries, access rule
 frontend/src             Vue app (views, components, API client)
 ```
 
-## Known limits of this PoC
+## Design decisions
+
+- **English only (for the time being).** Geeki is for developers and professional teams, and programming languages, tools and their documentation already use English. It also keeps one source of truth: in a multi-language wiki, each language becomes a separate page, and they end up saying different things.
+- **Everything is a path.** Spaces and pages form one tree, like a Unix filesystem, and the browser and the API share the same addresses.
+- **Permissions belong to a space.** There is one place to look to know who can read something.
+
+## Still open
 
 No login rate limiting, self-service password reset or email verification; no versioned database migrations; permissions go to individual users, not groups.
 
