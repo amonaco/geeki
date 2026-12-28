@@ -89,9 +89,11 @@ JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error
 
 `PUT` must send the `version` that was loaded; a stale version gets a 409 instead of overwriting someone else's edit.
 
-## Comments and kaizen
+## Comments and kaizenments
 
-All comments are open, and kaizen comments are moderated. Every comment appears at once for everyone who can read the page. One marked **kaizen** is a suggestion to improve the page, and stays a **pending kaizen** until a space admin accepts it. Then it is **kaizepted**. The comments of a page or a whole space can be filtered by that mark. Every user has a count of the kaizen comments they left and how many were kaizepted, on their profile and in the user list. Kaizepting your own does not count.
+All comments are open, and kaizenments are moderated. Both appear at once for everyone who can read the page. They are the same object, for two different needs: a **comment** says something, and a **kaizenment** also signals a need for change. Marking a comment as kaizen makes it a kaizenment, which is **pending** until a space admin accepts it. Then it is **kaizepted**. The comments of a page or a whole space can be filtered by that mark. Every user has a count of the kaizenments they left and how many were kaizepted, on their profile and in the user list. Kaizepting your own does not count.
+
+There is one `Comment` type and one table for both, on purpose: a class that inherits from it would be overkill. `kaizen` means "this is a kaizenment".
 
 ## Limits on attempts
 

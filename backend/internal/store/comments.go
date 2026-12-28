@@ -9,8 +9,8 @@ type Comment struct {
 	ID          int64    `json:"id"`
 	PageID      int64    `json:"pageId"`
 	Content     string   `json:"content"`   // Markdown
-	Kaizen      bool     `json:"kaizen"`    // a suggestion to improve the page
-	Kaizepted   bool     `json:"kaizepted"` // accepted by a space admin; until then a kaizen comment is pending
+	Kaizen      bool     `json:"kaizen"`    // a kaizenment: it also signals a need for change
+	Kaizepted   bool     `json:"kaizepted"` // accepted by a space admin; until then a kaizenment is pending
 	KaizeptedBy *UserRef `json:"kaizeptedBy"`
 	KaizeptedAt *int64   `json:"kaizeptedAt"`
 	Author      UserRef  `json:"author"`
@@ -89,7 +89,7 @@ func (s *Store) EditComment(ctx context.Context, id int64, content string, kaize
 		WHERE id = ?1`, id, content, kaizen, now()))
 }
 
-// KaizeptComment kaizepts a kaizen comment, or makes it pending again when adminID
+// KaizeptComment kaizepts a kaizenment, or makes it pending again when adminID
 // is nil. Other comments are not found.
 func (s *Store) KaizeptComment(ctx context.Context, id int64, adminID *int64) error {
 	var at *int64

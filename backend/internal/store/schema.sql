@@ -117,8 +117,9 @@ CREATE TABLE IF NOT EXISTS page_revisions (
     PRIMARY KEY (page_id, version)
 );
 
--- kaizen marks a comment as a suggestion to improve the page. kaizepted
--- means that a space admin accepted it. Until then it is a pending kaizen.
+-- Comments and kaizenments are the same object. A comment says something. One with
+-- kaizen set is a kaizenment: it also signals a need for change. It is pending
+-- until a space admin accepts it, which is kaizepted.
 CREATE TABLE IF NOT EXISTS comments (
     id           INTEGER PRIMARY KEY,
     page_id      INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,

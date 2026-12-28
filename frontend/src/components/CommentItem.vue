@@ -16,13 +16,14 @@ const emit = defineEmits(['changed'])
 const space = inject('space')
 const editing = ref(false)
 const url = `/comments/${props.comment.id}`
+const noun = computed(() => (props.comment.kaizen ? 'kaizenment' : 'comment'))
 const mine = computed(() => props.comment.author.id === session.user?.id)
 const admin = computed(() => space.value.role === 'admin')
 
 async function save(form) {
   await api.patch(url, form)
   editing.value = false
-  flash('Comment saved')
+  flash(form.kaizen ? 'Kaizenment saved' : 'Comment saved')
   emit('changed')
 }
 const { busy, error, run: act } = useAction(async (fn, message) => {
@@ -30,9 +31,9 @@ const { busy, error, run: act } = useAction(async (fn, message) => {
   flash(message)
   emit('changed')
 })
-const kaizept = (kaizepted) => act(() => api.patch(url, { kaizepted }), kaizepted ? 'Kaizepted' : 'Kaizen is pending again')
+const kaizept = (kaizepted) => act(() => api.patch(url, { kaizepted }), kaizepted ? 'Kaizepted' : 'Kaizenment is pending again')
 function remove() {
-  if (confirm("Delete this comment? This can't be undone.")) act(() => api.delete(url), 'Comment deleted')
+  if (confirm(`Delete this ${noun.value}? This can't be undone.`)) act(() => api.delete(url), props.comment.kaizen ? 'Kaizenment deleted' : 'Comment deleted')
 }
 </script>
 
@@ -45,7 +46,7 @@ function remove() {
         <RouterLink :to="`/users/${comment.author.username}`">{{ comment.author.displayName }}</RouterLink>
         <span class="muted">{{ formatDate(comment.createdAt) }}{{ comment.updatedAt > comment.createdAt ? ', edited' : '' }}</span>
         <span v-if="comment.kaizepted"><span class="tag done">Kaizepted</span> <span class="muted">by {{ comment.kaizeptedBy.displayName }}</span></span>
-        <span v-else-if="comment.kaizen" class="tag">Pending kaizen</span>
+        <span v-else-if="comment.kaizen" class="tag">Pending kaizenment</span>
       </header>
       <CommentForm v-if="editing" :comment="comment" :save="save" @cancel="editing = false" />
       <template v-else>
@@ -56,8 +57,8 @@ function remove() {
             <button v-if="comment.kaizepted" class="link" :disabled="busy" @click="kaizept(false)">Back to pending</button>
             <button v-else class="link" :disabled="busy" @click="kaizept(true)">Kaizept</button>
           </template>
-          <button v-if="mine" class="link" :disabled="busy" @click="editing = true">Edit comment</button>
-          <button class="link danger" :disabled="busy" @click="remove()">Delete comment</button>
+          <button v-if="mine" class="link" :disabled="busy" @click="editing = true">Edit {{ noun }}</button>
+          <button class="link danger" :disabled="busy" @click="remove()">Delete {{ noun }}</button>
         </footer>
       </template>
     </div>

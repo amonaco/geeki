@@ -17,8 +17,8 @@ type User struct {
 	IsAdmin     bool   `json:"isAdmin"`
 	IsActive    bool   `json:"isActive"`
 	CreatedAt   int64  `json:"createdAt"`
-	// Kaizen comments they left, and how many of those someone else kaizepted.
-	Kaizen       int    `json:"kaizen"`
+	// Kaizenments they left, and how many of those someone else kaizepted.
+	Kaizenments  int    `json:"kaizenments"`
 	Kaizepted    int    `json:"kaizepted"`
 	PasswordHash string `json:"-"`
 }
@@ -40,7 +40,7 @@ const userCols = `u.id, u.username, u.email, u.display_name, u.job_title, u.bio,
 func scanUser(row scanner) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.JobTitle, &u.Bio,
-		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.PasswordHash, &u.Kaizen, &u.Kaizepted)
+		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.PasswordHash, &u.Kaizenments, &u.Kaizepted)
 	if err != nil {
 		return nil, mapErr(err)
 	}

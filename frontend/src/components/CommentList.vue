@@ -30,7 +30,7 @@ function filter(on) {
 
 async function add(form) {
   await api.post(url, form)
-  flash('Comment added')
+  flash(form.kaizen ? 'Kaizenment added' : 'Comment added')
   if (onlyKaizen.value && !form.kaizen) await filter(false) // or it would not be shown
   await load()
 }
@@ -48,10 +48,10 @@ onMounted(async () => {
     <template v-if="comments">
       <div v-if="comments.length" class="tabs" role="group" aria-label="Filter comments">
         <button type="button" :aria-pressed="!onlyKaizen" @click="filter(false)">All ({{ comments.length }})</button>
-        <button type="button" :aria-pressed="onlyKaizen" @click="filter(true)">Kaizen ({{ kaizen.length }})</button>
+        <button type="button" :aria-pressed="onlyKaizen" @click="filter(true)">Kaizenments ({{ kaizen.length }})</button>
       </div>
       <ul v-if="shown.length"><CommentItem v-for="c in shown" :key="c.id" :comment="c" :show-page="ofSpace" @changed="load()" /></ul>
-      <p v-else class="muted">{{ comments.length ? 'No kaizen comments.' : 'No comments yet.' }}</p>
+      <p v-else class="muted">{{ comments.length ? 'No kaizenments.' : 'No comments yet.' }}</p>
       <CommentForm v-if="!ofSpace" :save="add" />
     </template>
   </section>

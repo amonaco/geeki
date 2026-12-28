@@ -20,8 +20,8 @@ func TestComments(t *testing.T) {
 	counts := func(name string, left, kaizepted float64) {
 		t.Helper()
 		u := root.do("GET", "/api/users/"+name, nil, 200)
-		if u["kaizen"] != left || u["kaizepted"] != kaizepted {
-			t.Fatalf("%s left %v, kaizepted %v; want %v, %v", name, u["kaizen"], u["kaizepted"], left, kaizepted)
+		if u["kaizenments"] != left || u["kaizepted"] != kaizepted {
+			t.Fatalf("%s left %v, kaizepted %v; want %v, %v", name, u["kaizenments"], u["kaizepted"], left, kaizepted)
 		}
 	}
 	counts("vic", 0, 0)
@@ -61,7 +61,7 @@ func TestComments(t *testing.T) {
 	root.do("PATCH", k, obj{"kaizen": false}, 403)
 	vic.do("PATCH", k, obj{"kaizepted": true}, 403)
 	eve.do("PATCH", k, obj{"kaizepted": true}, 403)
-	root.do("PATCH", p, obj{"kaizepted": true}, 400) // not a kaizen comment
+	root.do("PATCH", p, obj{"kaizepted": true}, 400) // not a kaizenment
 	vic.do("PATCH", k, obj{"content": "x", "kaizepted": true}, 400)
 	kaizept := func(yes bool) obj {
 		t.Helper()
@@ -79,7 +79,7 @@ func TestComments(t *testing.T) {
 	kaizept(false)
 	counts("vic", 1, 0)
 	if n := len(eve.list("/api/comments/ops?kaizen")); n != 1 { // pending ones are not hidden
-		t.Fatalf("%d kaizen comments", n)
+		t.Fatalf("%d kaizenments", n)
 	}
 	kaizept(true)
 

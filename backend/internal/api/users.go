@@ -286,7 +286,7 @@ func (s *server) getUser(w http.ResponseWriter, r *http.Request, _ *store.User) 
 	return writeJSON(w, http.StatusOK, map[string]any{
 		"id": u.ID, "username": u.Username, "displayName": u.DisplayName,
 		"jobTitle": u.JobTitle, "bio": u.Bio, "createdAt": u.CreatedAt,
-		"kaizen": u.Kaizen, "kaizepted": u.Kaizepted,
+		"kaizenments": u.Kaizenments, "kaizepted": u.Kaizepted,
 	})
 }
 

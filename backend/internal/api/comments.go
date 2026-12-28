@@ -107,7 +107,7 @@ func (s *server) comment(r *http.Request, u *store.User) (*store.Comment, *store
 }
 
 // updateComment lets authors change what they wrote, and space admins kaizept
-// kaizen comments. Nobody can change someone else's words.
+// kaizenments. Nobody can change someone else's words.
 func (s *server) updateComment(w http.ResponseWriter, r *http.Request, u *store.User) error {
 	c, p, sp, err := s.comment(r, u)
 	if err != nil {
@@ -140,7 +140,7 @@ func (s *server) updateComment(w http.ResponseWriter, r *http.Request, u *store.
 	}
 	if req.Kaizepted != nil {
 		if !c.Kaizen {
-			return badRequest("only kaizen comments are kaizepted")
+			return badRequest("only kaizenments are kaizepted")
 		}
 		var admin *int64
 		if *req.Kaizepted {

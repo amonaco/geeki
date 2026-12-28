@@ -11,7 +11,7 @@ defineEmits(['cancel'])
 const empty = { content: '', kaizen: false }
 const form = ref(props.comment ? { content: props.comment.content, kaizen: props.comment.kaizen } : { ...empty })
 
-// Every kaizen comment is work for the space admins, so ask before ticking it.
+// Every kaizenment is work for the space admins, so ask before ticking it.
 function warn(event) {
   if (!event.target.checked) return
   if (confirm("You're generating load on the admins. Only use this feature if you think you're making a substantial contribution.")) return
@@ -30,10 +30,10 @@ const { busy, error, run: submit } = useAction(async () => {
     <textarea v-model="form.content" rows="3" required maxlength="10000" :aria-label="comment ? 'Edit comment' : 'New comment'" placeholder="Write a comment. Markdown works here too."></textarea>
     <label class="check kaizen-check">
       <input v-model="form.kaizen" type="checkbox" @change="warn" />
-      <span><strong>Kaizen</strong> <span class="muted">This is an idea to improve the page. Space admins review these.</span></span>
+      <span><strong>Make it a kaizenment</strong> <span class="muted">Something on this page needs to change. Space admins look at every one.</span></span>
     </label>
     <div class="actions">
-      <button class="primary" :disabled="busy || !form.content.trim()">{{ comment ? 'Save comment' : 'Add comment' }}</button>
+      <button class="primary" :disabled="busy || !form.content.trim()">{{ comment ? 'Save' : 'Add' }} {{ form.kaizen ? 'kaizenment' : 'comment' }}</button>
       <button v-if="comment" type="button" @click="$emit('cancel')">Cancel</button>
     </div>
   </form>
