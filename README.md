@@ -1,0 +1,119 @@
+# Geeki
+
+A multi-user wiki for professional teams: pages live in **spaces**, form a **hierarchy**, and are protected by per-space **permissions**. Go API, Vue 3 front end, SQLite storage.
+
+## Run it
+
+Needs Go 1.24+ and Node 22+.
+
+```sh
+make install
+make run        # builds everything, serves http://localhost:8080
+```
+
+The first account you create becomes the site administrator.
+
+For development, run both servers in the background and open http://localhost:5173:
+
+```sh
+./manage.sh api start
+./manage.sh web start
+```
+
+`all` addresses both, and the other actions are `stop`, `restart`, `status` and `logs`. Front-end edits show up immediately; after changing Go code, run `./manage.sh api restart`. To keep the servers in the foreground instead, use `make dev-api` and `make dev-web` in two terminals. `make test` runs the API tests.
+
+## Access rules
+
+| Role in a space | Read | Create, edit, delete pages | Settings and permissions |
+|---|---|---|---|
+| Viewer | yes | | |
+| Editor | yes | yes | |
+| Space admin | yes | yes | yes |
+
+- A space can also give every signed-in user view or edit access. The higher of that and a personal grant wins.
+- Site administrators create spaces, manage users, and administer every shared space.
+- Each user gets a personal space (`~username`). It is private, even from site administrators, until its owner shares it.
+- A space you cannot see answers 404, the same as one that does not exist.
+
+The rule lives in one function: `effectiveRole` in `backend/internal/store/spaces.go`.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GEEKI_ADDR` | `127.0.0.1:8080` | Listen address |
+| `GEEKI_DB` | `data/geeki.db` | SQLite file |
+| `GEEKI_WEB_DIR` | none | Built front end to serve (`frontend/dist`) |
+| `GEEKI_SIGNUP` | `true` | Allow self-service sign-up |
+| `GEEKI_URL` | none (`manage.sh`: `http://localhost:5173`) | Where people open Geeki, needed for Google login |
+| `GEEKI_GOOGLE_CLIENT_ID`, `GEEKI_GOOGLE_CLIENT_SECRET` | none | Turn on Google login, for people who already have an account |
+| `GEEKI_SECURE_COOKIE` | `false` | Set to `true` when served over HTTPS |
+
+`manage.sh` also reads these from a `.env` file, the right place for secrets: copy `.env.example`, which explains how to set up Google login.
+
+## API
+
+JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error": "message"}`.
+
+| Endpoint | Purpose | Who |
+|---|---|---|
+| `GET /api/config` | Is sign-up open, is this the first run | anyone |
+| `POST /api/auth/register`, `/login`, `/logout` | Sessions | anyone |
+| `GET /api/auth/google`, `/callback` | Log in with Google, when set up | anyone |
+| `GET, PATCH /api/me`, `POST /api/me/password` | Own profile | signed in |
+| `GET /api/users?q=`, `GET /api/users/{username}` | Find people, public profile | signed in |
+| `GET, POST /api/admin/users`, `GET, PATCH /api/admin/users/{id}` | Manage users, edit any account detail, set a password | site admin |
+| `POST /api/admin/users/import` | Create users from a CSV file: all of them, or none if a row has a problem | site admin |
+| `GET /api/spaces` | Spaces you can see | signed in |
+| `POST /api/spaces` | Create a space | site admin |
+| `GET /api/spaces/{key}` | Space details | viewer |
+| `PATCH /api/spaces/{key}` | Edit details and default access | space admin |
+| `DELETE /api/spaces/{key}` | Delete a shared space and all its pages, permanently | space admin |
+| `GET /api/spaces/{key}/permissions`, `PUT, DELETE .../{userID}` | Permissions | space admin |
+| `GET /api/tree/{path}` | Read a node: `/` lists the spaces, a space or page lists what is inside it. `?recursive` lists everything below | viewer |
+| `GET /api/tree/{path}?history`, `?version=N` | A page's versions, or one of them | viewer |
+| `POST /api/tree/{path}` | Create a page inside this space or page | editor |
+| `PUT /api/tree/{path}` | Edit a page; send `parent` (a path) to move it | editor |
+| `DELETE /api/tree/{path}` | Delete a page; its subpages move up a level | editor |
+| `GET /api/pages/{id}` | A page by its permanent number | viewer |
+
+`PUT` must send the `version` that was loaded; a stale version gets a 409 instead of overwriting someone else's edit.
+
+## Everything is a path
+
+Geeki is one tree, like a filesystem. The browser and the API use the same paths:
+
+```
+/                          the root, lists the spaces
+/ops                       a space
+/ops/guides                a page
+/ops/guides/deploying      a subpage
+```
+
+- Paths are lower case. A page's name comes from its title, and is unique within its parent, not across the space.
+- Actions are never part of a path, so no page name can clash with one: `/ops/guides?action=edit`, `new`, `history` or `settings`, and `?version=3&from=1`.
+- After a rename or move, the old path still leads to the page unless a new page has taken the name. Page numbers never change, and `/spaces/OPS/pages/12` addresses still work.
+- Databases from before paths are upgraded when the API starts.
+
+## Layout
+
+```
+backend/cmd/geeki        server entry point
+backend/internal/api     HTTP handlers, validation, authorization, tests
+backend/internal/store   SQLite schema and queries, access rule
+frontend/src             Vue app (views, components, API client)
+```
+
+## Known limits of this PoC
+
+No login rate limiting, self-service password reset or email verification; no versioned database migrations; permissions go to individual users, not groups.
+
+## Database: SQLite now, Postgres later
+
+SQLite is the choice for the PoC, with Postgres as a likely later step. All SQL stays in `backend/internal/store`, and handlers only see its Go methods and errors. A move would touch:
+
+- **Concurrency (the one to be careful with).** SQLite runs write transactions one at a time, and several checks rely on it: the first account becoming admin, keeping at least one active admin, and preventing cycles and duplicate names in the page tree. Postgres needs serializable transactions with retries, or explicit locks, for these.
+- **Case-insensitive matching.** `COLLATE NOCASE` columns become `citext` or `lower()` indexes, and `LIKE` in user search becomes `ILIKE`.
+- **Syntax.** `?` placeholders become `$1`, `LastInsertId` becomes `RETURNING id`, and 0/1 flags become `BOOLEAN`.
+- **Error mapping.** `mapErr` recognises unique violations by SQLite's message text; Postgres reports a code and constraint name.
+- **Setup and data.** `Open`, `schema.sql`, `migrate.go` (SQLite only, can be dropped), versioned migrations, and a one-off copy of existing data.

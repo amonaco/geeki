@@ -1,0 +1,46 @@
+<script setup>
+import { onMounted, reactive } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { config, loadConfig } from '../config'
+import { signIn } from '../session'
+import { useAction } from '../util'
+
+const route = useRoute()
+const router = useRouter()
+const form = reactive({ login: '', password: '' })
+
+const { busy, error, run: submit } = useAction(async () => {
+  await signIn('/auth/login', form)
+  await router.push(typeof route.query.redirect === 'string' ? route.query.redirect : '/')
+})
+
+const GOOGLE_ERRORS = {
+  google_no_account: 'There is no Geeki account for that Google account. Ask a Geeki administrator to add you with the same email address.',
+  google_cancelled: 'Logging in with Google was cancelled.',
+  google_failed: 'Logging in with Google did not work. Please try again.',
+}
+error.value = GOOGLE_ERRORS[route.query.error] ?? ''
+
+onMounted(async () => {
+  try {
+    await loadConfig()
+    if (config.value.firstRun) router.replace('/register')
+  } catch (e) {
+    error.value = e.message
+  }
+})
+</script>
+
+<template>
+  <main class="auth">
+    <form class="card" @submit.prevent="submit()">
+      <h1>Log in</h1>
+      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <label>Username or email<input v-model="form.login" required autofocus autocomplete="username" /></label>
+      <label>Password<input v-model="form.password" type="password" required autocomplete="current-password" /></label>
+      <button class="primary" :disabled="busy">Log in</button>
+      <p v-if="config.signupEnabled" class="muted">New here? <RouterLink :to="{ path: '/register', query: route.query }">Create an account</RouterLink></p>
+      <p v-else-if="config.signupEnabled === false" class="muted">Need an account? Ask a Geeki administrator.</p>
+    </form>
+  </main>
+</template>
