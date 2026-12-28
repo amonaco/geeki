@@ -9,6 +9,8 @@
   --accent-dark: #095b42;
   --accent-wash: #e0f2eb;
   --danger: #b3261e;
+  --kaizen: #8a5300;
+  --kaizen-wash: #fdf0d9;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -180,8 +182,8 @@ td select { width: auto; }
 .twisty { flex: none; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); }
 .twisty svg { transition: transform .12s; }
 .twisty.open svg { transform: rotate(90deg); }
-.settings-link { display: block; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.settings-link.on { font-weight: 600; }
+.space-links { display: grid; gap: .5rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.space-links .on { font-weight: 600; }
 
 .doc { width: 100%; padding: 1.75rem 2.5rem 4rem; }
 .lead { margin-top: .5rem; font-size: 1.08rem; color: var(--muted); }
@@ -269,6 +271,25 @@ dialog h2 { margin: 0; overflow-wrap: anywhere; }
 .diff button.gap { display: block; width: 100%; border: 0; border-radius: 0; background: var(--wash); color: var(--muted); font-size: .85rem; }
 .diff button.gap:hover { color: var(--ink); }
 .diff + .diff { margin-top: 1rem; }
+
+/* Comments */
+.comments { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.comments > h2 { margin-top: 0; }
+.comments > form { margin-top: 1.5rem; }
+.comment { display: flex; gap: .75rem; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+.comment > div { flex: 1; min-width: 0; }
+.comment:target { background: var(--wash); }
+.comment header { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; margin-bottom: .35rem; }
+.comment header a { color: var(--ink); font-weight: 600; }
+.comment .prose { font-size: 1rem; }
+.comment .prose > :last-child { margin-bottom: 0; }
+.comment footer { display: flex; flex-wrap: wrap; gap: .25rem .5rem; margin: .4rem 0 0 -.4rem; }
+.comment .on-page { margin: 0 0 .35rem; }
+.tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--kaizen-wash); color: var(--kaizen); font-size: .82rem; font-weight: 600; }
+.tag.done { background: var(--accent-wash); color: var(--accent-dark); }
+.comments .tabs { margin: .5rem 0; }
+.comments.of-space { margin-top: 0; padding-top: 0; border-top: 0; }
+.kaizen-check { font-weight: 400; }
 
 /* Rendered Markdown */
 .prose { font-size: 1.02rem; line-height: 1.65; overflow-wrap: anywhere; }

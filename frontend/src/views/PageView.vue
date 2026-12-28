@@ -5,6 +5,7 @@ import { api, node } from '../api'
 import { flash } from '../flash'
 import { canEdit, formatDate, parentPath, useAction } from '../util'
 import MarkdownBody from '../components/MarkdownBody.vue'
+import CommentList from '../components/CommentList.vue'
 import PageList from '../components/PageList.vue'
 
 const props = defineProps({ path: { type: String, required: true } })
@@ -28,7 +29,7 @@ const children = computed(() => pages.value.filter((p) => p.parentId === page.va
 
 const { busy, error: deleteError, run: remove } = useAction(async () => {
   const note = children.value.length ? ' Its subpages will move up one level.' : ''
-  if (!confirm(`Delete "${page.value.title}"?${note} This can't be undone.`)) return
+  if (!confirm(`Delete "${page.value.title}"?${note} Its history and comments will be deleted too. This can't be undone.`)) return
   const { title } = page.value
   await api.delete(node(props.path))
   await router.push(parentPath(props.path))
@@ -65,6 +66,7 @@ const { busy, error: deleteError, run: remove } = useAction(async () => {
         <h2 class="subpages">Subpages</h2>
         <PageList :pages="pages" :parent-id="page.id" />
       </template>
+      <CommentList :path="page.path" />
     </article>
   </main>
 </template>

@@ -24,7 +24,7 @@ For development, run both servers in the background and open http://localhost:51
 
 ## Access rules
 
-| Role in a space | Read | Create, edit, delete pages | Settings and permissions |
+| Role in a space | Read and comment | Create, edit, delete pages | Settings, permissions, kaizepting |
 |---|---|---|---|
 | Viewer | yes | | |
 | Editor | yes | yes | |
@@ -34,6 +34,7 @@ For development, run both servers in the background and open http://localhost:51
 - In an **organization**, that access is for its members only, and organization admins administer all of its spaces.
 - Site administrators create organizations and spaces, manage users, and administer every shared space.
 - Each user gets a personal space (`~username`). It is private, even from site administrators, until its owner shares it.
+- Authors edit and delete their own comments. Space admins can delete any comment, but not edit it.
 - A space you cannot see answers 404, the same as one that does not exist.
 
 The rule lives in one function: `effectiveRole` in `backend/internal/store/spaces.go`.
@@ -81,8 +82,16 @@ JSON over HTTP, authenticated by an HttpOnly session cookie. Errors are `{"error
 | `PUT /api/tree/{path}` | Edit a page; send `parent` (a path) to move it | editor |
 | `DELETE /api/tree/{path}` | Delete a page; its subpages move up a level | editor |
 | `GET /api/pages/{id}` | A page by its permanent number | viewer |
+| `GET /api/comments/{path}` | Comments on a page, or on all pages of a space. `?kaizen` lists only the kaizen ones | viewer |
+| `POST /api/comments/{path}` | Comment on a page | viewer |
+| `PATCH /api/comments/{id}` | Edit a comment, or kaizept it (`kaizepted`: `true` or `false`) | edit: author; kaizept: space admin |
+| `DELETE /api/comments/{id}` | Delete a comment | author, space admin |
 
 `PUT` must send the `version` that was loaded; a stale version gets a 409 instead of overwriting someone else's edit.
+
+## Comments and kaizen
+
+All comments are open, and kaizen comments are moderated. Every comment appears at once for everyone who can read the page. One marked **kaizen** is a suggestion to improve the page, and stays a **pending kaizen** until a space admin accepts it. Then it is **kaizepted**. The comments of a page or a whole space can be filtered by that mark. Every user has a count of the kaizen comments they left and how many were kaizepted, on their profile and in the user list. Kaizepting your own does not count.
 
 ## Limits on attempts
 
@@ -109,7 +118,7 @@ Geeki is one tree, like a filesystem. The browser and the API use the same paths
 Organizations are optional. Without any, the root is the organization and the app does not mention them.
 
 - Paths are lower case. A page's name comes from its title, and is unique within its parent, not across the space.
-- Actions are never part of a path, so no page name can clash with one: `/ops/guides?action=edit`, `new`, `history` or `settings`, and `?version=3&from=1`.
+- Actions are never part of a path, so no page name can clash with one: `/ops/guides?action=edit`, `new`, `history`, `comments` or `settings`, and `?version=3&from=1`.
 - After a page is renamed or moved, or a space changes organization, the old path still leads there unless something new has taken the name. Page numbers never change, and `/spaces/OPS/pages/12` addresses still work.
 - Databases from before paths or organizations are upgraded when the API starts.
 

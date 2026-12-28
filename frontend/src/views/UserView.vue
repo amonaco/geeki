@@ -31,6 +31,7 @@ function saved(changed) {
         <div>
           <h1>{{ user.displayName }}</h1>
           <p class="muted">{{ user.username }}{{ user.jobTitle ? `, ${user.jobTitle}` : '' }}</p>
+          <p v-if="user.kaizen" class="muted">Kaizen comments: {{ user.kaizen }}, of which {{ user.kaizepted }} kaizepted</p>
         </div>
       </div>
       <EditUser v-if="account" :account="account" @saved="saved" />

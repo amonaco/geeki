@@ -119,6 +119,12 @@ func New(st *store.Store, cfg Config) http.Handler {
 	user("DELETE /api/tree/{path...}", s.deletePage)
 	user("GET /api/pages/{id}", s.getPageByID) // permanent: survives renames and moves
 
+	// Comments are found by the path of their page, and changed by number.
+	user("GET /api/comments/{path...}", s.listComments) // ?kaizen
+	user("POST /api/comments/{path...}", s.createComment)
+	user("PATCH /api/comments/{id}", s.updateComment)
+	user("DELETE /api/comments/{id}", s.deleteComment)
+
 	// Kept distinct from "not found", which means a missing user, space or page.
 	public("/api/", func(http.ResponseWriter, *http.Request) error {
 		return &httpError{status: http.StatusNotFound, msg: "the running API does not have this feature. If Geeki was just updated, restart the API"}

@@ -4,7 +4,7 @@ import { api, setUnauthorizedHandler } from './api'
 
 // meta.path: the steps a screen adds to the path bar, after the space and page.
 const step = (label) => () => [{ label }]
-const ACTIONS = { edit: 'Edit', new: 'New page', history: 'History', settings: 'Space settings' }
+const ACTIONS = { edit: 'Edit', new: 'New page', history: 'History', comments: 'Comments', settings: 'Space settings' }
 const ORG_ACTIONS = { new: 'New space', settings: 'Organization settings' }
 function actionSteps({ path, query }, atOrg) {
   if (atOrg) return ORG_ACTIONS[query.action] ? [{ label: ORG_ACTIONS[query.action] }] : []

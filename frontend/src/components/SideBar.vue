@@ -23,7 +23,7 @@ const loading = computed(() => path.value && !atOrg.value && !top.value?.error &
 const atRoot = computed(() => !loading.value && !atOrg.value && !open.value?.space && !route.meta.section)
 
 const current = computed(() => open.value.pages.find((p) => p.path === path.value)?.id)
-const inSettings = computed(() => route.query.action === 'settings' && (atOrg.value || path.value === open.value?.base))
+const atAction = (action) => route.query.action === action && (atOrg.value || path.value === open.value?.base)
 
 // Organizations as folders with their spaces inside, in the form of a page tree.
 const rootTree = computed(() => [
@@ -53,9 +53,12 @@ onUnmounted(() => { forgetSpaces(); forgetUsers() })
         </div>
         <PageTree v-if="open.pages.length" :pages="open.pages" :current="current" />
         <p v-else class="muted">No pages yet.</p>
-        <RouterLink v-if="open.space.role === 'admin'" :to="`${open.space.path}?action=settings`" class="settings-link" :class="{ on: inSettings }">
-          Space settings
-        </RouterLink>
+        <div class="space-links">
+          <RouterLink :to="`${open.space.path}?action=comments`" :class="{ on: atAction('comments') }">Comments</RouterLink>
+          <RouterLink v-if="open.space.role === 'admin'" :to="`${open.space.path}?action=settings`" class="settings-link" :class="{ on: atAction('settings') }">
+            Space settings
+          </RouterLink>
+        </div>
       </template>
       <template v-else-if="atOrg">
         <RouterLink :to="top.org.path" class="space-title">
@@ -70,9 +73,11 @@ onUnmounted(() => { forgetSpaces(); forgetUsers() })
           <li v-for="s in top.spaces" :key="s.id"><RouterLink :to="s.path" :title="s.name">{{ s.name }}</RouterLink></li>
         </ul>
         <p v-else class="muted">No spaces yet.</p>
-        <RouterLink v-if="top.org.role === 'admin'" :to="`${top.org.path}?action=settings`" class="settings-link" :class="{ on: inSettings }">
-          Organization settings
-        </RouterLink>
+        <div v-if="top.org.role === 'admin'" class="space-links">
+          <RouterLink :to="`${top.org.path}?action=settings`" class="settings-link" :class="{ on: atAction('settings') }">
+            Organization settings
+          </RouterLink>
+        </div>
       </template>
       <UsersBar v-else-if="route.meta.section === 'users'" />
       <YouBar v-else-if="route.meta.section === 'you'" />

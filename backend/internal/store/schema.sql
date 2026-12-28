@@ -116,3 +116,22 @@ CREATE TABLE IF NOT EXISTS page_revisions (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (page_id, version)
 );
+
+-- kaizen marks a comment as a suggestion to improve the page. kaizepted
+-- means that a space admin accepted it. Until then it is a pending kaizen.
+CREATE TABLE IF NOT EXISTS comments (
+    id           INTEGER PRIMARY KEY,
+    page_id      INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    author_id    INTEGER NOT NULL REFERENCES users(id),
+    content      TEXT NOT NULL,
+    kaizen       INTEGER NOT NULL DEFAULT 0,
+    kaizepted    INTEGER NOT NULL DEFAULT 0,
+    kaizepted_by INTEGER REFERENCES users(id),
+    kaizepted_at INTEGER,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    CHECK (kaizepted = (kaizepted_by IS NOT NULL)),
+    CHECK (kaizen OR NOT kaizepted)
+);
+CREATE INDEX IF NOT EXISTS comments_page ON comments(page_id);
+CREATE INDEX IF NOT EXISTS comments_author ON comments(author_id);

@@ -49,12 +49,13 @@ const { busy: creating, error: createError, run: create } = useAction(async () =
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <div class="scroll">
       <table>
-        <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Role</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Kaizen</th><th>Role</th><th>Status</th><th></th></tr></thead>
         <tbody>
           <tr v-for="u in users" :key="u.id" :class="{ off: !u.isActive }">
             <td><RouterLink :to="`/users/${u.username}`" class="person"><UserAvatar :user="u" /><span>{{ u.displayName }}<br /><span class="muted">{{ u.username }}</span></span></RouterLink></td>
             <td>{{ u.email }}</td>
             <td>{{ formatDate(u.createdAt) }}</td>
+            <td>{{ u.kaizen ? `${u.kaizepted} of ${u.kaizen} kaizepted` : 'None' }}</td>
             <td>{{ u.isAdmin ? 'Administrator' : 'User' }}</td>
             <td>{{ u.isActive ? 'Active' : 'Deactivated' }}</td>
             <td class="right">

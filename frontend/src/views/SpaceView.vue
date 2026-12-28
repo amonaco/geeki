@@ -8,6 +8,7 @@ import PageEditor from './PageEditor.vue'
 import PageHistory from './PageHistory.vue'
 import PageVersion from './PageVersion.vue'
 import PageView from './PageView.vue'
+import SpaceComments from './SpaceComments.vue'
 import SpaceOverview from './SpaceOverview.vue'
 import SpaceSettings from './SpaceSettings.vue'
 
@@ -61,11 +62,12 @@ watch([path, space], async () => {
 })
 
 const view = computed(() => {
-  const { action, version, from } = route.query
+  const { kaizen, ...query } = route.query // kaizen only filters comments, in place
+  const { action, version, from } = query
   if (isPage.value && !page.value) return null
-  const key = route.fullPath
+  const key = router.resolve({ path: route.path, query, hash: route.hash }).fullPath
   if (action === 'new') return { is: PageEditor, key, props: { parent: path.value } }
-  if (!isPage.value) return { is: action === 'settings' ? SpaceSettings : SpaceOverview, key }
+  if (!isPage.value) return { is: { settings: SpaceSettings, comments: SpaceComments }[action] ?? SpaceOverview, key }
   const props = { path: path.value }
   if (version) return { is: PageVersion, key: `versions of ${path.value}`, props: { ...props, version, from } } // switches in place
   return { is: { edit: PageEditor, history: PageHistory }[action] ?? PageView, key, props }

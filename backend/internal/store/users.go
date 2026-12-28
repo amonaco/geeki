@@ -8,15 +8,18 @@ import (
 )
 
 type User struct {
-	ID           int64  `json:"id"`
-	Username     string `json:"username"`
-	Email        string `json:"email"`
-	DisplayName  string `json:"displayName"`
-	JobTitle     string `json:"jobTitle"`
-	Bio          string `json:"bio"`
-	IsAdmin      bool   `json:"isAdmin"`
-	IsActive     bool   `json:"isActive"`
-	CreatedAt    int64  `json:"createdAt"`
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+	JobTitle    string `json:"jobTitle"`
+	Bio         string `json:"bio"`
+	IsAdmin     bool   `json:"isAdmin"`
+	IsActive    bool   `json:"isActive"`
+	CreatedAt   int64  `json:"createdAt"`
+	// Kaizen comments they left, and how many of those someone else kaizepted.
+	Kaizen       int    `json:"kaizen"`
+	Kaizepted    int    `json:"kaizepted"`
 	PasswordHash string `json:"-"`
 }
 
@@ -27,13 +30,17 @@ type UserRef struct {
 	DisplayName string `json:"displayName"`
 }
 
+// The kaizen numbers are counted from the comments, so they are always right,
+// also after a comment, page or space is deleted.
 const userCols = `u.id, u.username, u.email, u.display_name, u.job_title, u.bio,
-	u.is_admin, u.is_active, u.created_at, u.password_hash`
+	u.is_admin, u.is_active, u.created_at, u.password_hash,
+	(SELECT COUNT(*) FROM comments c WHERE c.author_id = u.id AND c.kaizen),
+	(SELECT COUNT(*) FROM comments c WHERE c.author_id = u.id AND c.kaizepted AND c.kaizepted_by <> u.id)`
 
 func scanUser(row scanner) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.JobTitle, &u.Bio,
-		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.PasswordHash)
+		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.PasswordHash, &u.Kaizen, &u.Kaizepted)
 	if err != nil {
 		return nil, mapErr(err)
 	}
